@@ -63,23 +63,33 @@ class JoinRoomResponse {
 enum InvitationRole {
   /// Admin role - one-time use invitation
   admin,
-  
+
   /// Viewer role - can be used multiple times
   viewer,
 }
 
 /// Request model for creating an invitation link
 class CreateInvitationRequest {
+  /// Room that owns the invitation.
   final String roomId;
+
+  /// Optional v4 invitation recipient identifier.
+  final String? userId;
+
+  /// Invitation role.
   final InvitationRole role;
 
+  /// Creates a legacy invitation request.
   CreateInvitationRequest({
     required this.roomId,
+    this.userId,
     required this.role,
   });
 
+  /// Converts this request to its VCloud wire format.
   Map<String, dynamic> toJson() => {
         'room_id': roomId,
+        if (userId != null) 'user_id': userId,
         'role': role.name,
       };
 }
@@ -97,4 +107,4 @@ class InvitationResponse {
       invitationUrl: json['invitation_url'] as String?,
     );
   }
-} 
+}

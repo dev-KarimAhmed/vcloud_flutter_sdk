@@ -8,37 +8,65 @@ library vcloud;
 // Core client
 export 'src/vcloud_client.dart' show VCloudClient;
 
+// V4 errors and models
+export 'src/errors.dart';
+export 'src/models/v4_models.dart'
+    show
+        VCloudConfig,
+        CreateQuickRoomParams,
+        CreateScheduleRoomParams,
+        FetchPastRoomsParams,
+        InvitationLinkParams,
+        StartScheduleRoomParams,
+        CreateRoomResponse,
+        ActiveRoomInfo,
+        GetActiveRoomResponse,
+        GetActiveRoomsResponse,
+        FetchPastRoomsResponse,
+        InvitationLinkResponse,
+        EndRoomResponse,
+        RecordingData,
+        RecordingResponse,
+        BrandingParams,
+        BrandingResponse,
+        AnalyticsResponse;
+
 // Common models and utilities
-export 'src/models/common.dart' show 
-    VCloudException,
-    vCloudBaseUrl;
+export 'src/models/common.dart' show VCloudException, vCloudBaseUrl;
 
 // Room-related models
-export 'src/models/room_models.dart' show
-    RoomMetadata,
-    RoomCreationRequest,
-    RoomCreationResponse,
-    StartRoomRequest,
-    StartRoomResponse,
-    RoomInfo,
-    RoomStatusResponse,
-    ActiveRoomResponse,
-    ActiveRoomsResponse,
-    EndRoomRequest,
-    EndRoomResponse,
-    FetchPastRoomsRequest,
-    FetchPastRoomsResponse;
+export 'src/models/room_models.dart'
+    show
+        RoomMetadata,
+        RoomCreationRequest,
+        RoomCreationResponse,
+        StartRoomRequest,
+        StartRoomResponse,
+        RoomInfo,
+        RoomStatusResponse,
+        ActiveRoomResponse,
+        ActiveRoomsResponse,
+        EndRoomRequest,
+        LegacyEndRoomResponse,
+        FetchPastRoomsRequest,
+        LegacyFetchPastRoomsResponse;
 
 // Participant-related models
-export 'src/models/participant_models.dart' show
-    UserInfo,
-    JoinRoomRequest,
-    JoinRoomResponse,
-    InvitationRole,
-    CreateInvitationRequest,
-    InvitationResponse;
+export 'src/models/participant_models.dart'
+    show
+        UserInfo,
+        JoinRoomRequest,
+        JoinRoomResponse,
+        InvitationRole,
+        CreateInvitationRequest,
+        InvitationResponse;
 
 // Recording-related models
-export 'src/models/recording_models.dart' show
-    RecordingInfo,
-    GetRecordingResponse;
+export 'src/models/recording_models.dart'
+    show RecordingInfo, GetRecordingResponse;
+
+// V4 resources
+export 'src/resources/analytics.dart' show Analytics;
+export 'src/resources/branding.dart' show Branding;
+export 'src/resources/recordings.dart' show Recordings;
+export 'src/resources/rooms.dart' show Rooms;

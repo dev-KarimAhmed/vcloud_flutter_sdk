@@ -1,0 +1,155 @@
+import 'package:dio/dio.dart';
+import 'package:test/test.dart';
+import 'package:vcloud/vcloud.dart';
+
+void main() {
+  group('v4 resources', () {
+    test('rooms use every documented v4 endpoint', () async {
+      final requests = <RequestOptions>[];
+      final client = _client(
+        requests,
+        (options) => switch (options.path) {
+          'rooms/get_active_room_info' => {
+              'status': true,
+              'room': {'room_id': 'room-1', 'status': 'active'},
+            },
+          'rooms/get_active_rooms_info' => {
+              'status': true,
+              'rooms': [
+                {'room_id': 'room-1', 'status': 'active'},
+              ],
+            },
+          'rooms/fetch_past_rooms' => {'status': true, 'rooms': []},
+          'rooms/create_invitation_link' => {
+              'status': true,
+              'invitation_link': 'https://example.test/invite',
+            },
+          'rooms/end_room' => {'status': true, 'ended': true},
+          _ => {'status': true, 'room_id': 'room-1'},
+        },
+      );
+      const quick = CreateQuickRoomParams(
+        projectId: 'project-1',
+        clientRoomId: 'client-1',
+      );
+      const scheduled = CreateScheduleRoomParams(
+        projectId: 'project-1',
+        clientRoomId: 'client-1',
+        emptyTimeout: 60,
+        startAt: '2026-07-22T10:00:00Z',
+      );
+
+      await client.rooms.createQuickAudioRoom(quick);
+      await client.rooms.createQuickVideoRoom(quick);
+      await client.rooms.createScheduleAudioRoom(scheduled);
+      await client.rooms.createScheduleVideoRoom(scheduled);
+      await client.rooms.startScheduledRoom(
+        const StartScheduleRoomParams(roomId: 'room-1'),
+      );
+      await client.rooms.getActiveRoomInfo('room-1');
+      await client.rooms.getAllActiveRooms();
+      await client.rooms.fetchPastRooms(
+        const FetchPastRoomsParams(projectId: 'project-1', roomIds: ['room-1']),
+      );
+      await client.rooms.createInvitationLink(
+        const InvitationLinkParams(
+          roomId: 'room-1',
+          userId: 'user-1',
+          role: InvitationRole.viewer,
+        ),
+      );
+      await client.rooms.endRoom('room-1');
+
+      expect(requests.map((request) => request.path), [
+        'rooms/create_quick_audio_room',
+        'rooms/create_quick_video_room',
+        'rooms/create_schedule_audio_room',
+        'rooms/create_schedule_video_room',
+        'rooms/start_schedule_room',
+        'rooms/get_active_room_info',
+        'rooms/get_active_rooms_info',
+        'rooms/fetch_past_rooms',
+        'rooms/create_invitation_link',
+        'rooms/end_room',
+      ]);
+    });
+
+    test('recordings split trimmed, non-empty URLs', () async {
+      final client = _client(
+        <RequestOptions>[],
+        (_) => {
+          'status': true,
+          'data': {
+            'room_id': 'room-1',
+            'url':
+                ' https://example.test/one.mp4, ,https://example.test/two.mp4 ',
+          },
+        },
+      );
+
+      final urls = await client.recordings.getRecordingUrls('room-1');
+
+      expect(urls, [
+        'https://example.test/one.mp4',
+        'https://example.test/two.mp4',
+      ]);
+    });
+
+    test('analytics unwraps its response envelope', () async {
+      final client = _client(
+        <RequestOptions>[],
+        (_) => {
+          'status': true,
+          'data': {'participants': 3}
+        },
+      );
+
+      expect(
+          await client.analytics.getAnalytics('room-1'), {'participants': 3});
+    });
+
+    test('branding update sends multipart PATCH data', () async {
+      final requests = <RequestOptions>[];
+      final client = _client(
+        requests,
+        (_) => {'message': {}, 'branding': {}},
+      );
+
+      await client.branding.update(
+        BrandingParams(
+          projectId: 'project-1',
+          logo: MultipartFile.fromBytes([1], filename: 'logo.png'),
+        ),
+      );
+
+      expect(requests.single.method, 'PATCH');
+      expect(requests.single.path, 'branding');
+      expect(requests.single.data, isA<FormData>());
+    });
+  });
+}
+
+VCloudClient _client(
+  List<RequestOptions> requests,
+  Map<String, dynamic> Function(RequestOptions options) data,
+) {
+  final dio = Dio()
+    ..interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          requests.add(options);
+          handler.resolve(
+            Response<Map<String, dynamic>>(
+              requestOptions: options,
+              data: data(options),
+            ),
+          );
+        },
+      ),
+    );
+  return VCloudClient.fromConfig(
+    const VCloudConfig(apiKey: 'key', secretKey: 'secret'),
+    dio: dio,
+    isDebug: false,
+  );
+}

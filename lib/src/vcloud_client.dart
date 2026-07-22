@@ -1,30 +1,46 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:pretty_dio_logger/pretty_dio_logger.dart';
 
-import 'models/common.dart';
+import 'errors.dart';
 import 'models/participant_models.dart';
 import 'models/recording_models.dart';
 import 'models/room_models.dart';
+import 'models/v4_models.dart';
+import 'resources/analytics.dart';
+import 'resources/branding.dart';
+import 'resources/recordings.dart';
+import 'resources/rooms.dart';
 
-/// Main client class for interacting with V.cloud API
+/// Default base URL for VCloud v4 API requests.
+const String vCloudV4BaseUrl = 'https://v.cloudapi.vconnct.me/api/v4';
+
+/// Main client for signed VCloud v4 API requests.
 class VCloudClient {
-  final String apiKey;
-  final Dio _dio;
-  final String baseUrl;
-  final Interceptor? interceptor;
-  final PrettyDioLogger? prettyDioLogger;
-  final bool isDebug;
-
-  VCloudClient({
-    Dio? dio,
-    String? baseUrl,
-    required this.apiKey,
+  VCloudClient._({
+    required Dio dio,
+    required String apiKey,
+    required String? secretKey,
+    required String baseUrl,
+    required Duration timeout,
     this.interceptor,
     this.prettyDioLogger,
-    this.isDebug = true,
-  })  : _dio = dio ?? Dio(),
-        baseUrl = baseUrl ?? vCloudBaseUrl {
-    // Add pretty logger
+    required this.isDebug,
+  })  : _dio = dio,
+        _apiKey = apiKey,
+        _secretKey = secretKey,
+        _baseUrl = _trimTrailingSlash(baseUrl),
+        _basePath = _basePathFor(baseUrl),
+        _legacyBaseUrl = _legacyBaseUrlFor(baseUrl) {
+    _dio.options
+      ..baseUrl = _baseUrl
+      ..connectTimeout = timeout
+      ..receiveTimeout = timeout
+      ..sendTimeout = timeout
+      ..headers = {'Content-Type': Headers.jsonContentType};
+
     if (isDebug) {
       _dio.interceptors.add(
         prettyDioLogger ??
@@ -38,320 +54,532 @@ class VCloudClient {
             ),
       );
     }
-
-    // Add custom interceptor if provided
     if (interceptor != null) {
       _dio.interceptors.add(interceptor!);
     }
 
-    // Set base options
-    _dio.options.headers = {
-      'Content-Type': 'application/json',
-      'key': apiKey,
-    };
-    _dio.options.baseUrl = this.baseUrl;
+    rooms = Rooms(this);
+    recordings = Recordings(this);
+    analytics = Analytics(this);
+    branding = Branding(this);
   }
 
-  /// set the base URL for the API
+  /// Creates a signed v4 client from explicit configuration.
+  factory VCloudClient.fromConfig(
+    VCloudConfig config, {
+    Dio? dio,
+    Interceptor? interceptor,
+    PrettyDioLogger? prettyDioLogger,
+    bool isDebug = false,
+  }) {
+    return VCloudClient._(
+      dio: dio ?? Dio(),
+      apiKey: config.apiKey,
+      secretKey: config.secretKey,
+      baseUrl: config.baseUrl ?? vCloudV4BaseUrl,
+      timeout: config.timeout,
+      interceptor: interceptor,
+      prettyDioLogger: prettyDioLogger,
+      isDebug: isDebug,
+    );
+  }
+
+  /// Creates a VCloud client using the legacy named-parameter style.
+  @Deprecated('Use VCloudClient.fromConfig(VCloudConfig(...)) for v4 requests.')
+  factory VCloudClient({
+    Dio? dio,
+    String? baseUrl,
+    required String apiKey,
+    String? secretKey,
+    Interceptor? interceptor,
+    PrettyDioLogger? prettyDioLogger,
+    bool isDebug = true,
+  }) {
+    return VCloudClient._(
+      dio: dio ?? Dio(),
+      apiKey: apiKey,
+      secretKey: secretKey,
+      baseUrl: baseUrl ?? vCloudV4BaseUrl,
+      timeout: const Duration(seconds: 30),
+      interceptor: interceptor,
+      prettyDioLogger: prettyDioLogger,
+      isDebug: isDebug,
+    );
+  }
+
+  final Dio _dio;
+  String _apiKey;
+  final String? _secretKey;
+  String _baseUrl;
+  String _basePath;
+  String _legacyBaseUrl;
+
+  /// Optional interceptor registered on the underlying Dio client.
+  final Interceptor? interceptor;
+
+  /// Optional request logger registered when [isDebug] is true.
+  final PrettyDioLogger? prettyDioLogger;
+
+  /// Whether request logging is enabled.
+  final bool isDebug;
+
+  /// VCloud v4 rooms resource.
+  late final Rooms rooms;
+
+  /// VCloud v4 recordings resource.
+  late final Recordings recordings;
+
+  /// VCloud v4 analytics resource.
+  late final Analytics analytics;
+
+  /// VCloud v4 branding resource.
+  late final Branding branding;
+
+  /// API key used for VCloud requests.
+  String get apiKey => _apiKey;
+
+  /// Configured v4 base URL.
+  String get baseUrl => _baseUrl;
+
+  /// Generates a Base64 HMAC-SHA256 signature for a request payload.
+  Future<String> generateSignature(String payload) async {
+    final secretKey = _secretKey;
+    if (secretKey == null || secretKey.isEmpty) {
+      throw StateError(
+          'A secretKey is required for signed VCloud v4 requests.');
+    }
+    final normalizedPayload = payload.replaceAll('\r\n', '\n').trim();
+    final digest = Hmac(sha256, utf8.encode(secretKey))
+        .convert(utf8.encode(normalizedPayload));
+    return base64.encode(digest.bytes);
+  }
+
+  /// Sends a signed GET request and returns its decoded JSON response.
+  Future<T> get<T>(
+    String path, {
+    Map<String, Object?>? params,
+    T Function(Object? data)? decoder,
+  }) async {
+    final query = _queryParameters(params);
+    final queryString = Uri(queryParameters: query).query;
+    final signaturePayload = queryString.isEmpty
+        ? '$_basePath/$path'
+        : '$_basePath/$path?$queryString';
+    final headers = await _signedHeaders(signaturePayload);
+    return _send<T>(
+      () => _dio.get<dynamic>(
+        path,
+        queryParameters: query.isEmpty ? null : query,
+        options: Options(headers: headers),
+      ),
+      decoder,
+    );
+  }
+
+  /// Sends a signed JSON POST request and returns its decoded response.
+  Future<T> post<T>(
+    String path,
+    Object body, {
+    T Function(Object? data)? decoder,
+  }) =>
+      _sendJson<T>('POST', path, body, decoder);
+
+  /// Sends a signed JSON PATCH request and returns its decoded response.
+  Future<T> patch<T>(
+    String path,
+    Object body, {
+    T Function(Object? data)? decoder,
+  }) =>
+      _sendJson<T>('PATCH', path, body, decoder);
+
+  /// Sends a signed multipart POST request and returns its decoded response.
+  Future<T> postForm<T>(
+    String path,
+    FormData formData, {
+    T Function(Object? data)? decoder,
+  }) =>
+      _sendForm<T>('POST', path, formData, decoder);
+
+  /// Sends a signed multipart PATCH request and returns its decoded response.
+  Future<T> patchForm<T>(
+    String path,
+    FormData formData, {
+    T Function(Object? data)? decoder,
+  }) =>
+      _sendForm<T>('PATCH', path, formData, decoder);
+
+  /// Updates the base URL used by subsequent VCloud requests.
+  @Deprecated('Provide baseUrl through VCloudConfig instead.')
   void setBaseUrl(String url) {
-    _dio.options.baseUrl = url;
+    _baseUrl = _trimTrailingSlash(url);
+    _basePath = _basePathFor(url);
+    _legacyBaseUrl = _legacyBaseUrlFor(url);
+    _dio.options.baseUrl = _baseUrl;
   }
 
-  /// set api key for the API
+  /// Updates the API key used by subsequent requests.
+  @Deprecated('Create a new VCloudClient with VCloudConfig instead.')
   void setApiKey(String key) {
-    _dio.options.headers['key'] = key;
+    _apiKey = key;
   }
 
-  /// Helper method for room creation endpoints
-  Future<RoomCreationResponse> _createRoom(
-    String endpoint,
-    Map<String, dynamic> body,
-  ) async {
-    if (endpoint.contains('schedule')) {
-      if (!body.containsKey('start_at')) {
-        throw VCloudException('start_at is required for scheduled rooms');
-      }
-    }
-
-    try {
-      final response = await _dio.post(
-        endpoint,
-        data: body,
-      );
-
-      return RoomCreationResponse.fromJson(
-        response.data as Map<String, dynamic>,
-      );
-    } on DioException catch (e) {
-      throw VCloudException(
-        e.response?.data['message'] ?? 'Failed to create room',
-        statusCode: e.response?.statusCode,
-        response: e.response?.data.toString(),
-      );
-    }
+  /// Closes the underlying Dio client.
+  void close({bool force = false}) {
+    _dio.close(force: force);
   }
 
-  /// Creates a quick audio room
+  /// Creates a quick audio room using the legacy root-level API.
+  @Deprecated('Use client.rooms.createQuickAudioRoom(params) instead.')
   Future<RoomCreationResponse> createQuickAudioRoom({
     required RoomCreationRequest request,
   }) async {
-    return _createRoom(
-        '/api/v3/rooms/create_quick_audio_room', request.toJson());
+    final response = await rooms.createQuickAudioRoom(_quickParams(request));
+    return _legacyRoomCreationResponse(response);
   }
 
-  /// Creates a quick video room
+  /// Creates a quick video room using the legacy root-level API.
+  @Deprecated('Use client.rooms.createQuickVideoRoom(params) instead.')
   Future<RoomCreationResponse> createQuickVideoRoom({
     required RoomCreationRequest request,
   }) async {
-    return _createRoom(
-        '/api/v3/rooms/create_quick_video_room', request.toJson());
+    final response = await rooms.createQuickVideoRoom(_quickParams(request));
+    return _legacyRoomCreationResponse(response);
   }
 
-
-
-  /// Creates a scheduled audio room
+  /// Creates a scheduled audio room using the legacy root-level API.
+  @Deprecated('Use client.rooms.createScheduleAudioRoom(params) instead.')
   Future<RoomCreationResponse> createScheduledAudioRoom({
     required RoomCreationRequest request,
     required DateTime startAt,
   }) async {
-    final body = request.toJson();
-
-    body['start_at'] = startAt.toIso8601String().substring(0, 16);
-    return _createRoom('/api/v3/rooms/create_schedule_audio_room', body);
+    final response = await rooms.createScheduleAudioRoom(
+      _scheduledParams(request, startAt),
+    );
+    return _legacyRoomCreationResponse(response);
   }
 
-  /// Creates a scheduled video room
+  /// Creates a scheduled video room using the legacy root-level API.
+  @Deprecated('Use client.rooms.createScheduleVideoRoom(params) instead.')
   Future<RoomCreationResponse> createScheduledVideoRoom({
     required RoomCreationRequest request,
     required DateTime startAt,
   }) async {
-    if (startAt.isBefore(DateTime.now())) {
-      throw VCloudException('Start time must be in the future');
-    }
-
-    final body = request.toJson();
-    body['start_at'] = startAt.toIso8601String().substring(0, 16);
-
-    return _createRoom('/api/v3/rooms/create_schedule_video_room', body);
+    final response = await rooms.createScheduleVideoRoom(
+      _scheduledParams(request, startAt),
+    );
+    return _legacyRoomCreationResponse(response);
   }
 
-  /// Gets the current status of a room
-  Future<RoomStatusResponse> getRoomStatus({
-    required String roomId,
-  }) async {
-    try {
-      final response = await _dio.get(
-        '/api/v3/rooms/room_status',
-        queryParameters: {'room_id': roomId},
-      );
-
-      return RoomStatusResponse.fromJson(
-        response.data as Map<String, dynamic>,
-      );
-    } on DioException catch (e) {
-      throw VCloudException(
-        e.response?.data['message'] ?? 'Failed to get room status',
-        statusCode: e.response?.statusCode,
-        response: e.response?.data.toString(),
-      );
-    }
-  }
-
-  /// Starts a scheduled room
+  /// Starts a scheduled room using the legacy root-level API.
+  @Deprecated('Use client.rooms.startScheduledRoom(params) instead.')
   Future<StartRoomResponse> startScheduledRoom({
     required StartRoomRequest request,
   }) async {
-    try {
-      final response = await _dio.post(
-        '/api/v3/rooms/start_schedule_room',
-        data: request.toJson(),
-      );
-
-      return StartRoomResponse.fromJson(
-        response.data as Map<String, dynamic>,
-      );
-    } on DioException catch (e) {
-      throw VCloudException(
-        e.response?.data['message'] ?? 'Failed to start scheduled room',
-        statusCode: e.response?.statusCode,
-        response: e.response?.data.toString(),
-      );
-    }
+    final response = await rooms.startScheduledRoom(
+      StartScheduleRoomParams(roomId: request.roomId, name: request.name),
+    );
+    return StartRoomResponse(
+      status: response.status,
+      finalLink: response.finalLink,
+      roomId: response.roomId,
+    );
   }
 
-  /// Joins an existing room
-  Future<JoinRoomResponse> joinRoom({
-    required JoinRoomRequest request,
-  }) async {
-    try {
-      final response = await _dio.post(
+  /// Gets a v3 room status using the legacy API-key-only endpoint.
+  @Deprecated(
+    'Use client.rooms.getActiveRoomInfo(roomId) for the v4 active-room view.',
+  )
+  Future<RoomStatusResponse> getRoomStatus({required String roomId}) =>
+      _legacyGet(
+        '/api/v3/rooms/room_status',
+        params: {'room_id': roomId},
+        decoder: (data) =>
+            RoomStatusResponse.fromJson(data as Map<String, dynamic>),
+      );
+
+  /// Joins a room through the deprecated v3 endpoint.
+  @Deprecated('The TypeScript v4 SDK does not expose a join-room endpoint.')
+  Future<JoinRoomResponse> joinRoom({required JoinRoomRequest request}) =>
+      _legacyPost(
         '/api/v3/rooms/join_room',
-        data: request.toJson(),
+        request.toJson(),
+        decoder: (data) =>
+            JoinRoomResponse.fromJson(data as Map<String, dynamic>),
       );
 
-      return JoinRoomResponse.fromJson(
-        response.data as Map<String, dynamic>,
-      );
-    } on DioException catch (e) {
-      throw VCloudException(
-        e.response?.data['message'] ?? 'Failed to join room',
-        statusCode: e.response?.statusCode,
-        response: e.response?.data.toString(),
-      );
-    }
-  }
-
-  /// Creates an invitation link for a room
+  /// Creates an invitation link using the legacy root-level API.
+  @Deprecated('Use client.rooms.createInvitationLink(params) instead.')
   Future<InvitationResponse> createInvitationLink({
     required CreateInvitationRequest request,
   }) async {
-    try {
-      final response = await _dio.post(
+    final userId = request.userId;
+    if (userId == null) {
+      return _legacyPost(
         '/api/v3/rooms/create_invitation_link',
-        data: request.toJson(),
-      );
-
-      return InvitationResponse.fromJson(
-        response.data as Map<String, dynamic>,
-      );
-    } on DioException catch (e) {
-      throw VCloudException(
-        e.response?.data['message'] ?? 'Failed to create invitation link',
-        statusCode: e.response?.statusCode,
-        response: e.response?.data.toString(),
+        request.toJson(),
+        decoder: (data) =>
+            InvitationResponse.fromJson(data as Map<String, dynamic>),
       );
     }
+    final response = await rooms.createInvitationLink(
+      InvitationLinkParams(
+        roomId: request.roomId,
+        userId: userId,
+        role: request.role,
+      ),
+    );
+    return InvitationResponse(
+      invitationUrl: response.invitationLink ?? response.invitationUrl,
+    );
   }
 
-  /// Gets detailed information about an active room
-  Future<ActiveRoomResponse> getActiveRoomInfo({
-    required String roomId,
-  }) async {
-    try {
-      final response = await _dio.get(
+  /// Gets v3 active-room information using the deprecated compatibility path.
+  @Deprecated('Use client.rooms.getActiveRoomInfo(roomId) instead.')
+  Future<ActiveRoomResponse> getActiveRoomInfo({required String roomId}) =>
+      _legacyGet(
         '/api/v3/rooms/get_active_room_info',
-        queryParameters: {'room_id': roomId},
+        params: {'room_id': roomId},
+        decoder: (data) =>
+            ActiveRoomResponse.fromJson(data as Map<String, dynamic>),
       );
 
-      return ActiveRoomResponse.fromJson(
-        response.data as Map<String, dynamic>,
-      );
-    } on DioException catch (e) {
-      throw VCloudException(
-        e.response?.data['message'] ?? 'Failed to get active room information',
-        statusCode: e.response?.statusCode,
-        response: e.response?.data.toString(),
-      );
-    }
-  }
-
-  /// Gets information about all active rooms in the project
-  Future<ActiveRoomsResponse> getActiveRoomsInfo() async {
-    try {
-      final response = await _dio.get(
+  /// Gets v3 active-room information using the deprecated compatibility path.
+  @Deprecated('Use client.rooms.getAllActiveRooms() instead.')
+  Future<ActiveRoomsResponse> getActiveRoomsInfo() => _legacyGet(
         '/api/v3/rooms/get_active_rooms_info',
+        decoder: (data) {
+          final map = data as Map<String, dynamic>;
+          return ActiveRoomsResponse.fromJson(
+            (map['response'] ?? map) as Map<String, dynamic>,
+          );
+        },
       );
 
-      return ActiveRoomsResponse.fromJson(
-        response.data['response'] as Map<String, dynamic>,
-      );
-    } on DioException catch (e) {
-      throw VCloudException(
-        e.response?.data['message'] ?? 'Failed to get active rooms information',
-        statusCode: e.response?.statusCode,
-        response: e.response?.data.toString(),
-      );
-    }
-  }
+  /// Ends a room using the legacy root-level API shape.
+  @Deprecated('Use client.rooms.endRoom(roomId) instead.')
+  Future<EndRoomResponse> endRoom({required EndRoomRequest request}) =>
+      rooms.endRoom(request.roomId);
 
-  /// Ends an active room
-  Future<EndRoomResponse> endRoom({
-    required EndRoomRequest request,
-  }) async {
-    try {
-      final response = await _dio.post(
-        '/api/v3/rooms/end_room',
-        data: request.toJson(),
-      );
-
-      return EndRoomResponse.fromJson(
-        response.data as Map<String, dynamic>,
-      );
-    } on DioException catch (e) {
-      throw VCloudException(
-        e.response?.data['message'] ?? 'Failed to end room',
-        statusCode: e.response?.statusCode,
-        response: e.response?.data.toString(),
-      );
-    }
-  }
-
-  /// Fetches information about past rooms
-  Future<FetchPastRoomsResponse> fetchPastRooms({
+  /// Fetches v3 historical rooms using the deprecated compatibility path.
+  @Deprecated('Use client.rooms.fetchPastRooms(params) instead.')
+  Future<LegacyFetchPastRoomsResponse> fetchPastRooms({
     required FetchPastRoomsRequest request,
-  }) async {
-    try {
-      final response = await _dio.post(
+  }) =>
+      _legacyPost(
         '/api/v3/rooms/fetch_past_rooms',
-        data: request.toJson(),
+        request.toJson(),
+        decoder: (data) =>
+            LegacyFetchPastRoomsResponse.fromJson(data as Map<String, dynamic>),
       );
 
-      return FetchPastRoomsResponse.fromJson(
-        response.data as Map<String, dynamic>,
-      );
-    } on DioException catch (e) {
-      throw VCloudException(
-        e.response?.data['message'] ?? 'Failed to fetch past rooms',
-        statusCode: e.response?.statusCode,
-        response: e.response?.data.toString(),
-      );
-    }
+  /// Gets recording information using the legacy root-level API shape.
+  @Deprecated('Use client.recordings.getRecording(roomId) instead.')
+  Future<GetRecordingResponse> getRecording({required String roomId}) async {
+    final recording = await recordings.getRecording(roomId);
+    return GetRecordingResponse(
+      status: true,
+      recordings: [RecordingInfo(roomId: recording.roomId, url: recording.url)],
+    );
   }
 
-  /// Gets recording information for a room
-  Future<GetRecordingResponse> getRecording({
-    required String roomId,
-  }) async {
+  /// Gets analytics data using the legacy root-level API shape.
+  @Deprecated('Use client.analytics.getAnalytics(roomId) instead.')
+  Future<Map<String, dynamic>> getAnalytics({required String roomId}) =>
+      analytics.getAnalytics(roomId);
+
+  Future<T> _sendJson<T>(
+    String method,
+    String path,
+    Object body,
+    T Function(Object? data)? decoder,
+  ) async {
+    final payload = jsonEncode(body);
+    final options = Options(
+      method: method,
+      contentType: Headers.jsonContentType,
+      headers: await _signedHeaders(payload),
+    );
+    return _send<T>(
+        () => _dio.request<dynamic>(path, data: payload, options: options),
+        decoder);
+  }
+
+  Future<T> _sendForm<T>(
+    String method,
+    String path,
+    FormData formData,
+    T Function(Object? data)? decoder,
+  ) async {
+    final projectId = formData.fields
+        .where((field) => field.key == 'project_id')
+        .map((field) => field.value)
+        .firstOrNull;
+    final options = Options(
+      method: method,
+      headers: await _signedHeaders(projectId ?? ''),
+    );
+    return _send<T>(
+        () => _dio.request<dynamic>(path, data: formData, options: options),
+        decoder);
+  }
+
+  Future<Map<String, String>> _signedHeaders(String payload) async => {
+        'key': _apiKey,
+        'hash-signature': await generateSignature(payload),
+      };
+
+  Future<T> _send<T>(
+    Future<Response<dynamic>> Function() request,
+    T Function(Object? data)? decoder,
+  ) async {
     try {
-      final response = await _dio.get(
-        '/api/v3/recordings/get_record',
-        queryParameters: {'room_id': roomId},
-      );
-
-      return GetRecordingResponse.fromJson(
-        response.data as Map<String, dynamic>,
-      );
-    } on DioException catch (e) {
-      throw VCloudException(
-        e.response?.data['message'] ?? 'Failed to get recording information',
-        statusCode: e.response?.statusCode,
-        response: e.response?.data.toString(),
-      );
+      final response = await request();
+      final data = response.data;
+      return decoder == null ? data as T : decoder(data);
+    } on DioException catch (error) {
+      throw _mapDioException(error);
     }
   }
 
-  /// Gets analytics data for a room
-  Future<Map<String, dynamic>?> getAnalytics({
-    required String roomId,
-  }) async {
-    try {
-      final response = await _dio.get(
-        '/api/v3/analytics/get_analytics',
-        queryParameters: {'room_id': roomId},
-      );
-
-      return response.data as Map<String, dynamic>;
-    } on DioException catch (e) {
-      throw VCloudException(
-        e.response?.data['message'] ?? 'Failed to get analytics information',
-        statusCode: e.response?.statusCode,
-        response: e.response?.data.toString(),
-      );
+  VCloudError _mapDioException(DioException error) {
+    final response = error.response;
+    final responseData = response?.data;
+    final data =
+        responseData is Map ? Map<String, dynamic>.from(responseData) : null;
+    final message = data?['message'] as String? ??
+        data?['error'] as String? ??
+        data?['msg'] as String? ??
+        'Request failed';
+    switch (response?.statusCode) {
+      case 400:
+        final rawFields = data?['fields'];
+        final fields = rawFields is Map
+            ? rawFields.map((key, value) => MapEntry('$key', '$value'))
+            : null;
+        return ValidationError(message, fields: fields);
+      case 401:
+        return AuthError(message);
+      case 404:
+        return NotFoundError(message, responseData);
+      case 429:
+        final retryAfter = response?.headers.value('retry-after');
+        return RateLimitError(
+          message: message,
+          retryAfter: retryAfter == null ? null : int.tryParse(retryAfter),
+        );
+      default:
+        return VCloudError(
+          message,
+          statusCode: response?.statusCode,
+          response: responseData,
+        );
     }
   }
 
-  /// Closes the Dio client
-  void close() {
-    _dio.close();
+  Map<String, dynamic> _queryParameters(Map<String, Object?>? params) {
+    if (params == null) {
+      return const <String, dynamic>{};
+    }
+    return {
+      for (final entry in params.entries)
+        if (entry.value != null) entry.key: entry.value,
+    };
   }
+
+  Future<T> _legacyGet<T>(
+    String path, {
+    Map<String, Object?>? params,
+    required T Function(Object? data) decoder,
+  }) =>
+      _legacyRequest(
+        'GET',
+        path,
+        queryParameters: _queryParameters(params),
+        decoder: decoder,
+      );
+
+  Future<T> _legacyPost<T>(
+    String path,
+    Object body, {
+    required T Function(Object? data) decoder,
+  }) =>
+      _legacyRequest('POST', path, data: body, decoder: decoder);
+
+  Future<T> _legacyRequest<T>(
+    String method,
+    String path, {
+    Object? data,
+    Map<String, dynamic>? queryParameters,
+    required T Function(Object? data) decoder,
+  }) {
+    final uri = Uri.parse('$_legacyBaseUrl$path').replace(
+      queryParameters: queryParameters == null || queryParameters.isEmpty
+          ? null
+          : queryParameters.map((key, value) => MapEntry(key, '$value')),
+    );
+    return _send<T>(
+      () => _dio.requestUri<dynamic>(
+        uri,
+        data: data,
+        options: Options(
+          method: method,
+          headers: {'key': _apiKey},
+        ),
+      ),
+      decoder,
+    );
+  }
+
+  CreateQuickRoomParams _quickParams(RoomCreationRequest request) =>
+      CreateQuickRoomParams(
+        projectId: request.projectId,
+        clientRoomId: request.clientRoomId ?? request.name,
+        name: request.name,
+        moderatorId: request.moderatorId,
+        maxParticipants: request.maxParticipants,
+        emptyTimeout: request.emptyTimeout,
+        metadata: request.metadata,
+      );
+
+  CreateScheduleRoomParams _scheduledParams(
+    RoomCreationRequest request,
+    DateTime startAt,
+  ) =>
+      CreateScheduleRoomParams(
+        projectId: request.projectId,
+        clientRoomId: request.clientRoomId ?? request.name,
+        name: request.name,
+        moderatorId: request.moderatorId,
+        maxParticipants: request.maxParticipants,
+        emptyTimeout: request.emptyTimeout,
+        metadata: request.metadata,
+        startAt: startAt.toUtc().toIso8601String(),
+      );
+
+  RoomCreationResponse _legacyRoomCreationResponse(
+    CreateRoomResponse response,
+  ) =>
+      RoomCreationResponse(
+        status: response.status,
+        finalLink: response.finalLink,
+        roomId: response.roomId,
+        roomType: response.name,
+      );
+}
+
+String _trimTrailingSlash(String value) =>
+    value.endsWith('/') ? value.substring(0, value.length - 1) : value;
+
+String _basePathFor(String baseUrl) {
+  final path = Uri.tryParse(baseUrl)?.path ?? '/api/v4';
+  final normalized = path.isEmpty ? '/api/v4' : _trimTrailingSlash(path);
+  return normalized.startsWith('/') ? normalized : '/$normalized';
+}
+
+String _legacyBaseUrlFor(String baseUrl) {
+  final uri = Uri.tryParse(baseUrl);
+  if (uri == null || uri.scheme.isEmpty || uri.host.isEmpty) {
+    return 'https://v.cloudapi.vconnct.me';
+  }
+  return '${uri.scheme}://${uri.authority}';
 }

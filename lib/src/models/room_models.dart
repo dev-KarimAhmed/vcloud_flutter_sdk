@@ -7,7 +7,7 @@ class RoomMetadata {
   final String? roomTitle;
   final String? welcomeMessage;
 
-  RoomMetadata({this.roomTitle, this.welcomeMessage});
+  const RoomMetadata({this.roomTitle, this.welcomeMessage});
 
   factory RoomMetadata.fromJson(Map<String, dynamic> json) {
     return RoomMetadata(
@@ -245,17 +245,18 @@ class EndRoomRequest {
 }
 
 /// Response model for ending a room
-class EndRoomResponse {
+@Deprecated('Use the v4 EndRoomResponse type instead.')
+class LegacyEndRoomResponse {
   final bool status;
   final String message;
 
-  EndRoomResponse({
+  LegacyEndRoomResponse({
     required this.status,
     required this.message,
   });
 
-  factory EndRoomResponse.fromJson(Map<String, dynamic> json) {
-    return EndRoomResponse(
+  factory LegacyEndRoomResponse.fromJson(Map<String, dynamic> json) {
+    return LegacyEndRoomResponse(
       status: json['status'] as bool,
       message: json['msg'] as String,
     );
@@ -290,17 +291,18 @@ class FetchPastRoomsRequest {
 }
 
 /// Response model for fetching past rooms information
-class FetchPastRoomsResponse {
+@Deprecated('Use the v4 FetchPastRoomsResponse type instead.')
+class LegacyFetchPastRoomsResponse {
   final bool status;
   final RoomsData rooms;
 
-  FetchPastRoomsResponse({
+  LegacyFetchPastRoomsResponse({
     required this.status,
     required this.rooms,
   });
 
-  factory FetchPastRoomsResponse.fromJson(Map<String, dynamic> json) {
-    return FetchPastRoomsResponse(
+  factory LegacyFetchPastRoomsResponse.fromJson(Map<String, dynamic> json) {
+    return LegacyFetchPastRoomsResponse(
       status: json['status'] as bool,
       rooms: RoomsData.fromJson(json['rooms'] as Map<String, dynamic>),
     );
