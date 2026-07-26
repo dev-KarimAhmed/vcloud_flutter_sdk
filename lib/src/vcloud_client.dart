@@ -13,6 +13,8 @@ import 'resources/analytics.dart';
 import 'resources/branding.dart';
 import 'resources/recordings.dart';
 import 'resources/rooms.dart';
+import 'resources/projects.dart';
+import 'resources/webhooks.dart';
 
 /// Default base URL for VCloud v4 API requests.
 const String vCloudV4BaseUrl = 'https://v.cloudapi.vconnct.me/api/v4';
@@ -62,6 +64,8 @@ class VCloudClient {
     recordings = Recordings(this);
     analytics = Analytics(this);
     branding = Branding(this);
+    projects = Projects(this);
+    webhooks = Webhooks(this);
   }
 
   /// Creates a signed v4 client from explicit configuration.
@@ -135,6 +139,12 @@ class VCloudClient {
   /// VCloud v4 branding resource.
   late final Branding branding;
 
+  /// VCloud v4 projects resource.
+  late final Projects projects;
+
+  /// VCloud v4 webhook resource.
+  late final Webhooks webhooks;
+
   /// API key used for VCloud requests.
   String get apiKey => _apiKey;
 
@@ -191,6 +201,15 @@ class VCloudClient {
     T Function(Object? data)? decoder,
   }) =>
       _sendJson<T>('PATCH', path, body, decoder);
+
+  /// Sends a signed JSON PUT request and returns its decoded response.
+  Future<T> put<T>(
+    String path,
+    Object body, {
+    Map<String, Object?>? params,
+    T Function(Object? data)? decoder,
+  }) =>
+      _sendJson<T>('PUT', path, body, decoder, params: params);
 
   /// Sends a signed multipart POST request and returns its decoded response.
   Future<T> postForm<T>(
@@ -286,9 +305,7 @@ class VCloudClient {
   }
 
   /// Gets a v3 room status using the legacy API-key-only endpoint.
-  @Deprecated(
-    'Use client.rooms.getActiveRoomInfo(roomId) for the v4 active-room view.',
-  )
+  @Deprecated('Use client.rooms.getRoomStatus(roomId) instead.')
   Future<RoomStatusResponse> getRoomStatus({required String roomId}) =>
       _legacyGet(
         '/api/v3/rooms/room_status',
@@ -298,7 +315,7 @@ class VCloudClient {
       );
 
   /// Joins a room through the deprecated v3 endpoint.
-  @Deprecated('The TypeScript v4 SDK does not expose a join-room endpoint.')
+  @Deprecated('Use client.rooms.joinRoom(RoomJoinParams(...)) instead.')
   Future<JoinRoomResponse> joinRoom({required JoinRoomRequest request}) =>
       _legacyPost(
         '/api/v3/rooms/join_room',
@@ -391,8 +408,9 @@ class VCloudClient {
     String method,
     String path,
     Object body,
-    T Function(Object? data)? decoder,
-  ) async {
+    T Function(Object? data)? decoder, {
+    Map<String, Object?>? params,
+  }) async {
     final payload = jsonEncode(body);
     final options = Options(
       method: method,
@@ -400,7 +418,12 @@ class VCloudClient {
       headers: await _signedHeaders(payload),
     );
     return _send<T>(
-        () => _dio.request<dynamic>(path, data: payload, options: options),
+        () => _dio.request<dynamic>(
+              path,
+              data: payload,
+              queryParameters: _queryParameters(params),
+              options: options,
+            ),
         decoder);
   }
 

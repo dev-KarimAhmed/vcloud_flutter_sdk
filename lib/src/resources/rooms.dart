@@ -101,6 +101,20 @@ class Rooms extends BaseResource {
             EndRoomResponse.fromJson(data as Map<String, dynamic>),
       );
 
+  /// Joins a room through the signed v4 endpoint.
+  Future<Map<String, dynamic>> joinRoom(RoomJoinParams params) => client.post(
+        'rooms/join_room',
+        params.toJson(),
+        decoder: (data) => Map<String, dynamic>.from(data as Map),
+      );
+
+  /// Gets the signed v4 room-status payload.
+  Future<Map<String, dynamic>> getRoomStatus(String roomId) => client.get(
+        'rooms/room_status',
+        params: {'room_id': roomId},
+        decoder: (data) => Map<String, dynamic>.from(data as Map),
+      );
+
   static CreateRoomResponse _createRoom(Object? data) =>
       CreateRoomResponse.fromJson(data as Map<String, dynamic>);
 }

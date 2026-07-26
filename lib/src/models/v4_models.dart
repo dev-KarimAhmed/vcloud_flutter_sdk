@@ -26,6 +26,84 @@ class VCloudConfig {
   final Duration timeout;
 }
 
+/// Parameters for creating a project.
+class CreateProjectParams {
+  /// Creates project-creation parameters.
+  const CreateProjectParams({
+    required this.organizationId,
+    required this.projectName,
+    this.limits,
+  });
+
+  /// Organization that owns the project.
+  final String organizationId;
+
+  /// Project display name.
+  final String projectName;
+
+  /// Optional documented project limits configuration.
+  final Map<String, dynamic>? limits;
+
+  /// Converts the parameters to the VCloud v4 wire format.
+  Map<String, dynamic> toJson() => {
+        'organization_id': organizationId,
+        'project_name': projectName,
+        if (limits != null) 'limits': limits,
+      };
+}
+
+/// Allowed project lifecycle states.
+enum ProjectStatus { active, inactive }
+
+/// User information accepted by v4 room-join endpoints.
+class RoomUserInfo {
+  /// Creates room-user information.
+  const RoomUserInfo({
+    required this.name,
+    required this.role,
+    this.isAdmin,
+    this.isHidden,
+  });
+
+  /// User display name.
+  final String name;
+
+  /// User role accepted by the room endpoint.
+  final String role;
+
+  /// Whether the user is an administrator.
+  final bool? isAdmin;
+
+  /// Whether the user is hidden from other participants.
+  final bool? isHidden;
+
+  /// Converts the user data to the VCloud v4 wire format.
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        if (isAdmin != null) 'is_admin': isAdmin,
+        if (isHidden != null) 'is_hidden': isHidden,
+        'user_metadata': {'role': role},
+      };
+}
+
+/// Parameters shared by documented v4 room-join endpoints.
+class RoomJoinParams {
+  /// Creates room-join parameters.
+  const RoomJoinParams({required this.roomId, required this.userInfo});
+
+  /// Room to join.
+  final String roomId;
+
+  /// Joining user information.
+  final RoomUserInfo userInfo;
+
+  /// Converts the parameters to the VCloud v4 wire format.
+  Map<String, dynamic> toJson() => {
+        'room_id': roomId,
+        'user_info': userInfo.toJson(),
+      };
+}
+
 /// Parameters for creating an instant audio or video room.
 class CreateQuickRoomParams {
   /// Creates quick-room parameters.

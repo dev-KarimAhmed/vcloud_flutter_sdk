@@ -23,4 +23,19 @@ class Recordings extends BaseResource {
         .where((url) => url.isNotEmpty)
         .toList();
   }
+
+  /// Gets the download-link payload for a recording.
+  Future<Map<String, dynamic>> getRecordingLink(String recordingId) =>
+      client.get(
+        'recordings/get_recording_link/$recordingId',
+        decoder: (data) => Map<String, dynamic>.from(data as Map),
+      );
+
+  /// Gets the recordings payload for a project.
+  Future<Map<String, dynamic>> getProjectRecordings(String projectId) =>
+      client.get(
+        'recordings/get_records',
+        params: {'project_id': projectId},
+        decoder: (data) => Map<String, dynamic>.from(data as Map),
+      );
 }

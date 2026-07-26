@@ -13,6 +13,10 @@ export 'src/errors.dart';
 export 'src/models/v4_models.dart'
     show
         VCloudConfig,
+        CreateProjectParams,
+        ProjectStatus,
+        RoomUserInfo,
+        RoomJoinParams,
         CreateQuickRoomParams,
         CreateScheduleRoomParams,
         FetchPastRoomsParams,
@@ -70,3 +74,5 @@ export 'src/resources/analytics.dart' show Analytics;
 export 'src/resources/branding.dart' show Branding;
 export 'src/resources/recordings.dart' show Recordings;
 export 'src/resources/rooms.dart' show Rooms;
+export 'src/resources/projects.dart' show Projects;
+export 'src/resources/webhooks.dart' show Webhooks;

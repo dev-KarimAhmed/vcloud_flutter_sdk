@@ -69,6 +69,25 @@ await client.branding.update(
 );
 ```
 
+## Projects and webhooks
+
+```dart
+await client.projects.create(
+  const CreateProjectParams(
+    organizationId: 'organization-id',
+    projectName: 'My project',
+  ),
+);
+
+await client.projects.updateStatus('project-id', ProjectStatus.active);
+final recordings = await client.recordings.getProjectRecordings('project-id');
+final events = await client.webhooks.getRoomEvents('room-id');
+```
+
+Project update and webhook response schemas are intentionally returned as
+`Map<String, dynamic>` because the v4 documentation defines them as open-ended
+JSON objects.
+
 ## Errors
 
 Requests throw `VCloudError` subclasses: `AuthError`, `ValidationError`,
@@ -86,5 +105,6 @@ try {
 
 The old root-level methods remain available with `@Deprecated` annotations
 where a compatible mapping is possible. Prefer the v4 resource API. The
-deprecated `joinRoom` and `getRoomStatus` methods keep using VCloud v3 because
-the TypeScript v4 SDK does not provide equivalent operations.
+deprecated `joinRoom` and `getRoomStatus` methods keep using VCloud v3 for
+backward compatibility. New applications should use their signed v4
+equivalents on `client.rooms`.

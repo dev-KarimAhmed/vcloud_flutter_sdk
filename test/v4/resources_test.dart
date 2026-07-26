@@ -95,6 +95,74 @@ void main() {
       ]);
     });
 
+    test(
+        'recordings expose the documented recording-link and project-list endpoints',
+        () async {
+      final requests = <RequestOptions>[];
+      final client = _client(requests, (_) => {'status': true});
+
+      await client.recordings.getRecordingLink('recording-1');
+      await client.recordings.getProjectRecordings('project-1');
+
+      expect(requests.map((request) => request.path), [
+        'recordings/get_recording_link/recording-1',
+        'recordings/get_records',
+      ]);
+      expect(requests.last.queryParameters, {'project_id': 'project-1'});
+    });
+
+    test('projects use the documented signed v4 endpoints', () async {
+      final requests = <RequestOptions>[];
+      final client = _client(requests, (_) => {'status': true});
+
+      await client.projects.create(
+        const CreateProjectParams(
+          organizationId: 'organization-1',
+          projectName: 'Project One',
+        ),
+      );
+      await client.projects.get('project-1');
+      await client.projects.getAll();
+      await client.projects.update('project-1', {'name': 'Updated'});
+      await client.projects.updateStatus('project-1', ProjectStatus.active);
+
+      expect(requests.map((request) => request.path), [
+        'projects/create_project',
+        'projects/get_project',
+        'projects/get_projects',
+        'projects/update_project/project-1',
+        'projects/update_project_status',
+      ]);
+      expect(requests.map((request) => request.method),
+          ['POST', 'GET', 'GET', 'PUT', 'PUT']);
+      expect(requests[1].queryParameters, {'project_id': 'project-1'});
+      expect(requests.last.queryParameters, {'project_id': 'project-1'});
+    });
+
+    test('rooms and webhooks expose the documented v4 room event endpoints',
+        () async {
+      final requests = <RequestOptions>[];
+      final client = _client(requests, (_) => {'joined': true});
+      const params = RoomJoinParams(
+        roomId: 'room-1',
+        userInfo: RoomUserInfo(name: 'Ada', role: 'attendee'),
+      );
+
+      await client.rooms.joinRoom(params);
+      await client.rooms.getRoomStatus('room-1');
+      await client.webhooks.getRoomEvents('room-1');
+      await client.webhooks.joinRoom(params);
+
+      expect(requests.map((request) => request.path), [
+        'rooms/join_room',
+        'rooms/room_status',
+        'webhook/get_room_events/room-1',
+        'webhook/get_room_events/room-1',
+      ]);
+      expect(requests.map((request) => request.method),
+          ['POST', 'GET', 'GET', 'POST']);
+    });
+
     test('analytics unwraps its response envelope', () async {
       final client = _client(
         <RequestOptions>[],
