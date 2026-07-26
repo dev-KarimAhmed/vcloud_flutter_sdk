@@ -33,7 +33,7 @@ class VCloudClient {
   })  : _dio = dio,
         _apiKey = apiKey,
         _secretKey = secretKey,
-        _baseUrl = _trimTrailingSlash(baseUrl),
+        _baseUrl = _ensureTrailingSlash(baseUrl),
         _basePath = _basePathFor(baseUrl),
         _legacyBaseUrl = _legacyBaseUrlFor(baseUrl) {
     _dio.options
@@ -230,7 +230,7 @@ class VCloudClient {
   /// Updates the base URL used by subsequent VCloud requests.
   @Deprecated('Provide baseUrl through VCloudConfig instead.')
   void setBaseUrl(String url) {
-    _baseUrl = _trimTrailingSlash(url);
+    _baseUrl = _ensureTrailingSlash(url);
     _basePath = _basePathFor(url);
     _legacyBaseUrl = _legacyBaseUrlFor(url);
     _dio.options.baseUrl = _baseUrl;
@@ -592,6 +592,8 @@ class VCloudClient {
 
 String _trimTrailingSlash(String value) =>
     value.endsWith('/') ? value.substring(0, value.length - 1) : value;
+
+String _ensureTrailingSlash(String value) => '${_trimTrailingSlash(value)}/';
 
 String _basePathFor(String baseUrl) {
   final path = Uri.tryParse(baseUrl)?.path ?? '/api/v4';

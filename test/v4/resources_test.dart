@@ -3,6 +3,18 @@ import 'package:test/test.dart';
 import 'package:vcloud/vcloud.dart';
 
 void main() {
+  test('projects list accepts an optional organization filter', () async {
+    final requests = <RequestOptions>[];
+    final client = _client(requests, (_) => {'status': true});
+
+    await client.projects.getAll(organizationId: 'organization-1');
+
+    expect(requests.single.path, 'projects/get_projects');
+    expect(requests.single.queryParameters, {
+      'organization_id': 'organization-1',
+    });
+  });
+
   group('v4 resources', () {
     test('rooms use every documented v4 endpoint', () async {
       final requests = <RequestOptions>[];

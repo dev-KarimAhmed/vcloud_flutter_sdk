@@ -22,8 +22,13 @@ class Projects extends BaseResource {
       );
 
   /// Gets all projects visible to the authenticated organization.
-  Future<Map<String, dynamic>> getAll() =>
-      client.get('projects/get_projects', decoder: _map);
+  ///
+  /// [organizationId] optionally filters the results to one organization.
+  Future<Map<String, dynamic>> getAll({String? organizationId}) => client.get(
+        'projects/get_projects',
+        params: {'organization_id': organizationId},
+        decoder: _map,
+      );
 
   /// Updates a project using the documented project configuration payload.
   Future<Map<String, dynamic>> update(

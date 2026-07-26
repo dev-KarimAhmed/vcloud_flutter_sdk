@@ -220,15 +220,15 @@ class InvitationLinkParams {
   /// Creates invitation-link parameters.
   const InvitationLinkParams({
     required this.roomId,
-    required this.userId,
+    this.userId,
     required this.role,
   });
 
   /// Room that owns the invitation.
   final String roomId;
 
-  /// User the invitation is issued for.
-  final String userId;
+  /// User the invitation is issued for, when applicable.
+  final String? userId;
 
   /// Invitation role.
   final InvitationRole role;
@@ -236,7 +236,7 @@ class InvitationLinkParams {
   /// Converts the parameters to the VCloud v4 wire format.
   Map<String, dynamic> toJson() => {
         'room_id': roomId,
-        'user_id': userId,
+        if (userId != null) 'user_id': userId,
         'role': role.name,
       };
 }

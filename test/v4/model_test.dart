@@ -2,6 +2,18 @@ import 'package:test/test.dart';
 import 'package:vcloud/vcloud.dart';
 
 void main() {
+  test('InvitationLinkParams supports an invitation body without user_id', () {
+    const params = InvitationLinkParams(
+      roomId: 'room-1',
+      role: InvitationRole.viewer,
+    );
+
+    expect(params.toJson(), {
+      'room_id': 'room-1',
+      'role': 'viewer',
+    });
+  });
+
   group('v4 models', () {
     test('CreateQuickRoomParams uses v4 JSON keys', () {
       const params = CreateQuickRoomParams(

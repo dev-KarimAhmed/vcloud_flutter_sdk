@@ -2,6 +2,8 @@
 
 A Dart and Flutter client for the VCloud v4 API.
 
+For a complete API guide, see [the SDK reference](docs/API_REFERENCE.md).
+
 ## Install
 
 ```yaml

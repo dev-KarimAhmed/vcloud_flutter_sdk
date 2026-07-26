@@ -80,6 +80,39 @@ void main() {
       expect(request.queryParameters, {'room_id': 'room 1'});
     });
 
+    test('joins a base URL and resource path with one slash', () async {
+      late RequestOptions request;
+      final dio = Dio()
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (options, handler) {
+              request = options;
+              handler.resolve(
+                Response<Map<String, dynamic>>(
+                  requestOptions: options,
+                  data: {'status': true},
+                ),
+              );
+            },
+          ),
+        );
+      final client = VCloudClient.fromConfig(
+        const VCloudConfig(
+          apiKey: 'api-key',
+          secretKey: 'secret',
+          baseUrl: 'https://api.qriib.dev',
+        ),
+        dio: dio,
+        isDebug: false,
+      );
+
+      await client
+          .post<Map<String, dynamic>>('rooms/create_quick_video_room', {});
+
+      expect(request.uri.toString(),
+          'https://api.qriib.dev/rooms/create_quick_video_room');
+    });
+
     test('maps a 404 response to NotFoundError', () async {
       final dio = Dio()
         ..interceptors.add(
