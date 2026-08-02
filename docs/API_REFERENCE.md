@@ -57,7 +57,7 @@ final client = VCloudClient.fromConfig(
   const VCloudConfig(
     apiKey: 'YOUR_API_KEY',
     secretKey: 'YOUR_SECRET_KEY',
-    // Optional. Defaults to https://v.cloudapi.vconnct.me/api/v4.
+    // Optional. Defaults to https://api.qriib.dev/api/v4.
     // baseUrl: 'https://your-api.example/api/v4',
     // Optional. Defaults to 30 seconds.
     // timeout: Duration(seconds: 20),

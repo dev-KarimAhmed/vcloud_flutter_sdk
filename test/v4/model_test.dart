@@ -43,6 +43,7 @@ void main() {
         clientRoomId: 'client-room-1',
         emptyTimeout: 60,
         startAt: '2026-07-22T10:00:00Z',
+        metadata: RoomMetadata(),
       );
 
       expect(params.toJson()['start_at'], '2026-07-22T10:00:00Z');

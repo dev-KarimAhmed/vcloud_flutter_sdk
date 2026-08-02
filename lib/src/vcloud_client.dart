@@ -17,7 +17,7 @@ import 'resources/projects.dart';
 import 'resources/webhooks.dart';
 
 /// Default base URL for VCloud v4 API requests.
-const String vCloudV4BaseUrl = 'https://v.cloudapi.vconnct.me/api/v4';
+const String vCloudV4BaseUrl = 'https://api.qriib.dev/api/v4';
 
 /// Main client for signed VCloud v4 API requests.
 class VCloudClient {

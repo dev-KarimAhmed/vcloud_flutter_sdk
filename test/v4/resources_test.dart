@@ -43,12 +43,14 @@ void main() {
       const quick = CreateQuickRoomParams(
         projectId: 'project-1',
         clientRoomId: 'client-1',
+        metadata: RoomMetadata(),
       );
       const scheduled = CreateScheduleRoomParams(
         projectId: 'project-1',
         clientRoomId: 'client-1',
         emptyTimeout: 60,
         startAt: '2026-07-22T10:00:00Z',
+        metadata: RoomMetadata(),
       );
 
       await client.rooms.createQuickAudioRoom(quick);

@@ -114,7 +114,7 @@ class CreateQuickRoomParams {
     this.moderatorId,
     this.maxParticipants,
     this.emptyTimeout,
-    this.metadata,
+    required this.metadata,
   });
 
   /// Project that owns the room.
@@ -136,7 +136,7 @@ class CreateQuickRoomParams {
   final Object? emptyTimeout;
 
   /// Optional display metadata for the room.
-  final RoomMetadata? metadata;
+  final RoomMetadata metadata;
 
   /// Converts the parameters to the VCloud v4 wire format.
   Map<String, dynamic> toJson() => {
@@ -151,7 +151,7 @@ class CreateQuickRoomParams {
           ),
         if (emptyTimeout != null)
           'empty_timeout': _numberOrString(emptyTimeout, 'emptyTimeout'),
-        if (metadata != null) 'metadata': metadata!.toJson(),
+        'metadata': metadata.toJson(),
       };
 }
 
@@ -161,12 +161,12 @@ class CreateScheduleRoomParams extends CreateQuickRoomParams {
   const CreateScheduleRoomParams({
     required super.projectId,
     required super.clientRoomId,
-    required Object super.emptyTimeout,
+    super.emptyTimeout,
     required this.startAt,
     super.name,
     super.moderatorId,
     super.maxParticipants,
-    super.metadata,
+    required super.metadata,
   });
 
   /// Scheduled ISO-8601 start time.
